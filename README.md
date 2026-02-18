@@ -53,6 +53,35 @@ slicefoundry export docs/pitches/my_game
 slicefoundry serve
 ```
 
+## Movie Pack (v0.1)
+
+Movie packs are first-class pack plugins (`movie_storyboard_pack`, alias `movie`).
+
+```bash
+# Create a movie pack in the current directory
+slicefoundry new my_movie --type movie --title "My Movie" --minutes 90
+
+# Validate (writes VALIDATION_REPORT.md)
+slicefoundry validate ./my_movie
+
+# Score (0-100, default pass threshold 70)
+slicefoundry score ./my_movie --threshold 70
+
+# Export as ZIP
+slicefoundry export ./my_movie
+```
+
+Movie deck export is intentionally unsupported in v0.1:
+
+```bash
+slicefoundry deck ./my_movie
+```
+
+Runtime budget model:
+- `scenes_target = clamp(round(minutes / 2.0), 25, 60)`
+- `min_scenes = floor(scenes_target * 0.8)`
+- `max_scenes = ceil(scenes_target * 1.2)`
+
 ## New in v2.0
 
 ### LLM-Powered Pack Drafting

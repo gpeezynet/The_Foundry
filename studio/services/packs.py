@@ -8,6 +8,7 @@ and read/write pack files with path traversal protection.
 from pathlib import Path
 from typing import Optional
 import re
+import os
 
 # Required files that can be edited via the studio
 REQUIRED_FILES = [
@@ -46,6 +47,10 @@ class PackNotFoundError(Exception):
 
 def get_pitches_dir() -> Path:
     """Get the absolute path to the pitches directory."""
+    override = os.environ.get("SLICEFOUNDRY_PITCHES_DIR")
+    if override:
+        return Path(override).resolve()
+
     # Navigate from this file's location to docs/pitches
     studio_dir = Path(__file__).resolve().parent.parent
     repo_root = studio_dir.parent

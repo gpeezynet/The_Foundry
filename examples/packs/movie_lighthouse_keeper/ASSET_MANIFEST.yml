@@ -1,0 +1,23 @@
+﻿protagonists:
+  - name: Mara Voss
+    role: Lighthouse keeper
+
+antagonistic_forces:
+  - name: Cyclonic front
+    role: Environmental threat
+
+locations:
+  - name: Stonewatch Main Lighthouse
+  - name: Gannet Causeway
+  - name: Widow's Stair Cliffs
+  - name: Salt Glass Inlet
+  - name: Breakwater Chapel
+  - name: Black Teeth Overlook
+
+props:
+  - name: Reflector lens kit
+  - name: Hand flare case
+  - name: Signal radio
+  - name: Diesel breaker key
+  - name: Tide chart folio
+  - name: Rope harness
