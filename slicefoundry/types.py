@@ -140,6 +140,9 @@ class ScoringReport(BaseModel):
     git_commit: Optional[str] = Field(
         default=None, description="Git commit hash if available"
     )
+    pack_type: Optional[str] = Field(
+        default=None, description="Resolved pack plugin identifier"
+    )
 
     @property
     def error_count(self) -> int:

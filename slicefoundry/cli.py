@@ -18,7 +18,6 @@ Usage:
 """
 
 import argparse
-import json
 import os
 import subprocess
 import sys
@@ -42,6 +41,28 @@ def run_tool(tool_name: str, args: list[str]) -> int:
     cmd = [sys.executable, str(tool_path)] + args
     result = subprocess.run(cmd, cwd=str(root))
     return result.returncode
+
+
+def detect_pack_plugin(pack: str):
+    """Resolve plugin for a pack path using config-first detection."""
+    from .console import print_error
+    from .packs import PackDetectionError, get_registry
+
+    pack_path = Path(pack).resolve()
+    registry = get_registry()
+
+    try:
+        detection = registry.detect_for_path(pack_path)
+        return detection.plugin, pack_path
+    except PackDetectionError as exc:
+        detected_signatures = list(exc.detected_signatures)
+        if not detected_signatures and pack_path.is_dir():
+            for plugin in registry._plugins:  # Best-effort diagnostics for unknown types.
+                if all((pack_path / name).exists() for name in plugin.signature_files):
+                    detected_signatures.append(plugin.plugin_id)
+        detected = ", ".join(sorted(set(detected_signatures))) if detected_signatures else "none"
+        print_error(f"{exc} Detected signatures: {detected}")
+        return None, pack_path
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
@@ -70,94 +91,26 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 def cmd_validate(args: argparse.Namespace) -> int:
     """Validate a pitch pack."""
-    return run_tool("validate_pitch_pack.py", [args.pack])
+    plugin, pack_path = detect_pack_plugin(args.pack)
+    if plugin is None:
+        return 2
+    return plugin.validate(pack_path)
 
 
 def cmd_score(args: argparse.Namespace) -> int:
     """Score a pitch pack with rich output."""
-    from .config import ensure_data_dir
-    from .console import (
-        console,
-        print_scoring_report,
-        print_comparison,
-        print_error,
+    plugin, pack_path = detect_pack_plugin(args.pack)
+    if plugin is None:
+        return 2
+
+    return plugin.score(
+        pack_path=pack_path,
+        threshold=args.threshold or 70,
+        json_output=args.json,
+        quiet=args.quiet,
+        brief=args.brief,
+        no_history=args.no_history,
     )
-    from .scoring import score_pack
-    from .history import get_history_db
-
-    ensure_data_dir()
-
-    pack_path = Path(args.pack).resolve()
-    if not pack_path.is_dir():
-        print_error(f"Not a directory: {pack_path}")
-        return 2
-
-    # Check required files exist
-    from .types import REQUIRED_FILES
-    missing = []
-    for filename in REQUIRED_FILES:
-        if not (pack_path / filename).exists():
-            missing.append(filename)
-
-    if missing:
-        print_error(f"Missing required files: {', '.join(missing)}")
-        return 2
-
-    try:
-        report = score_pack(
-            pack_path,
-            threshold=args.threshold or 70,
-            record_history=not args.no_history,
-        )
-
-        if args.json:
-            # JSON output
-            output = {
-                "pack": str(report.pack_path),
-                "pack_name": report.pack_name,
-                "total_score": report.total_score,
-                "threshold": report.threshold,
-                "passed": report.passed,
-                "breakdown": {
-                    cat.value: {
-                        "score": score.score,
-                        "max": score.max_score,
-                        "feedback_count": len(score.feedback),
-                    }
-                    for cat, score in report.breakdown.items()
-                },
-                "feedback": [
-                    {
-                        "file": f.file,
-                        "line": f.line,
-                        "severity": f.severity.value,
-                        "rule_id": f.rule_id,
-                        "message": f.message,
-                        "fix_hint": f.fix_hint,
-                    }
-                    for f in report.feedback
-                ],
-            }
-            print(json.dumps(output, indent=2))
-        elif args.quiet:
-            # Just the score
-            print(report.total_score)
-        else:
-            # Rich output
-            print_scoring_report(report, show_feedback=not args.brief)
-
-            # Show comparison with previous if available
-            if not args.no_history:
-                db = get_history_db()
-                comparison = db.compare_to_previous(report)
-                if comparison:
-                    print_comparison(comparison)
-
-        return 0 if report.passed else 1
-
-    except Exception as e:
-        print_error(str(e))
-        return 2
 
 
 def cmd_render(args: argparse.Namespace) -> int:
@@ -167,83 +120,41 @@ def cmd_render(args: argparse.Namespace) -> int:
 
 def cmd_export(args: argparse.Namespace) -> int:
     """Export a pack for NotebookLM."""
-    return run_tool("export_notebooklm_bundle.py", [args.pack])
+    plugin, pack_path = detect_pack_plugin(args.pack)
+    if plugin is None:
+        return 2
+    return plugin.export(pack_path)
 
 
 def cmd_export_deck(args: argparse.Namespace) -> int:
     """Export a pack as a PPTX deck."""
-    from .console import print_error, print_success, print_info
-
-    try:
-        from .export.deck import generate_deck
-    except ImportError:
-        print_error("Deck export requires python-pptx. Install with: pip install slicefoundry[deck]")
-        return 1
-
-    pack_path = Path(args.pack).resolve()
-    if not pack_path.is_dir():
-        print_error(f"Not a directory: {pack_path}")
+    plugin, pack_path = detect_pack_plugin(args.pack)
+    if plugin is None:
         return 2
 
-    output = args.output or f"{pack_path.name}_pitch.pptx"
-
-    print_info(f"Generating pitch deck: {output}")
-
-    try:
-        generate_deck(
-            pack_path=pack_path,
-            output_path=output,
-            theme=args.theme or "minimal",
-        )
-        print_success(f"Created deck: {output}")
-        return 0
-    except Exception as e:
-        print_error(str(e))
-        return 1
+    return plugin.deck(pack_path, args.output, args.theme)
 
 
 def cmd_new(args: argparse.Namespace) -> int:
     """Create a new pitch pack from template."""
-    from .console import print_success, print_info
+    from .console import print_error
+    from .packs import PackDetectionError, get_registry
 
-    root = get_package_root()
-    template_dir = root / "docs" / "pitches" / "_TEMPLATE"
-    target_dir = root / "docs" / "pitches" / args.codename
+    registry = get_registry()
+    pack_type = args.type or "pitch"
 
-    if target_dir.exists():
-        print(f"Error: Pack already exists: {target_dir}", file=sys.stderr)
-        return 1
+    if pack_type.lower() not in ("movie", "movie_storyboard_pack") and args.minutes is not None:
+        print_error("--minutes is only supported for --type movie")
+        return 2
 
-    if not template_dir.exists():
-        print(f"Error: Template not found: {template_dir}", file=sys.stderr)
-        return 1
+    try:
+        plugin = registry.get_by_type(pack_type)
+    except PackDetectionError as exc:
+        print_error(str(exc))
+        return 2
 
-    # Create the new pack directory
-    target_dir.mkdir(parents=True)
-
-    # Copy and process template files
-    title = args.title or args.codename.replace("_", " ").title()
-
-    for template_file in template_dir.iterdir():
-        if template_file.is_file():
-            content = template_file.read_text(encoding="utf-8")
-            # Replace template placeholders
-            content = content.replace("{{TITLE}}", title)
-            content = content.replace("{{CODENAME}}", args.codename)
-            content = content.replace("{{ TITLE }}", title)
-            content = content.replace("{{ CODENAME }}", args.codename)
-
-            target_file = target_dir / template_file.name
-            target_file.write_text(content, encoding="utf-8")
-
-    print_success(f"Created new pitch pack: {target_dir}")
-    print_info(f"Title: {title}")
-    print(f"\nNext steps:")
-    print(f"  1. Edit the files in {target_dir}")
-    print(f"  2. Run: slicefoundry validate {target_dir}")
-    print(f"  3. Run: slicefoundry score {target_dir}")
-
-    return 0
+    minutes = args.minutes if args.minutes is not None else 90
+    return plugin.create(args.codename, args.title, minutes)
 
 
 def cmd_prompt(args: argparse.Namespace) -> int:
@@ -581,6 +492,8 @@ Examples:
     new_parser = subparsers.add_parser("new", help="Create a new pitch pack from template")
     new_parser.add_argument("codename", help="Codename for the new pack (e.g., my_game)")
     new_parser.add_argument("--title", "-t", help="Title for the pack (default: derived from codename)")
+    new_parser.add_argument("--type", help="Pack type (default: pitch). Example: movie")
+    new_parser.add_argument("--minutes", type=int, help="Runtime target in minutes (movie packs only)")
     new_parser.set_defaults(func=cmd_new)
 
     # prompt command
