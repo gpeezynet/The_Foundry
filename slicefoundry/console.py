@@ -91,6 +91,16 @@ def score_bar(score: int, max_score: int, width: int = 10) -> str:
     return f"[{score_color(score, max_score)}]{'█' * filled}[/][dim]{'░' * empty}[/]"
 
 
+def category_label(report: ScoringReport, category: ScoreCategory) -> str:
+    """Get display label for a score category."""
+    if (
+        report.pack_type == "movie_storyboard_pack"
+        and category == ScoreCategory.PLAYTESTABILITY
+    ):
+        return "Watchability"
+    return category.value.title()
+
+
 def print_scoring_report(report: ScoringReport, show_feedback: bool = True) -> None:
     """
     Print a complete scoring report with rich formatting.
@@ -126,7 +136,7 @@ def print_scoring_report(report: ScoringReport, show_feedback: bool = True) -> N
         issue_text = f"[warning]{issue_count}[/]" if issue_count > 0 else "[dim]0[/]"
 
         table.add_row(
-            category.value.title(),
+            category_label(report, category),
             f"[{score_color(cat_score.score, cat_score.max_score)}]{cat_score.score}/{cat_score.max_score}[/]",
             score_bar(cat_score.score, cat_score.max_score),
             issue_text,

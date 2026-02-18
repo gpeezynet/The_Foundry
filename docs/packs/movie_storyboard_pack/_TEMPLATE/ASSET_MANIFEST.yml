@@ -1,0 +1,19 @@
+﻿protagonists:
+  - name: Protagonist Name
+    note: Lead role
+
+antagonistic_forces:
+  - name: Antagonistic Force Name
+    note: Primary opposing pressure
+
+locations:
+  - name: Primary location
+  - name: Secondary location
+  - name: Transition location
+
+props:
+  - name: Prop 1
+  - name: Prop 2
+  - name: Prop 3
+  - name: Prop 4
+  - name: Prop 5
